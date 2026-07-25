@@ -1,0 +1,19 @@
+# Secrets et configuration locale
+.env
+.env.*
+*.key
+*.pem
+credentials*.json
+*token*.json
+.netrc
+
+# Configuration d outils locaux
+.claude/
+.vscode/
+.idea/
+
+# Fichiers temporaires
+*.tmp
+*~
+.DS_Store
+Thumbs.db
