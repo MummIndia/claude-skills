@@ -1,6 +1,6 @@
 ---
 name: docker-selfhost-windows
-description: Pièges du self-hosting Docker sous Windows — installations perdues à la recréation d'un conteneur, HOME non défini par gosu, caches lents sur bind mount Windows, scripts PowerShell qui échouent silencieusement, encodage des .ps1, services hôtes qui ne redémarrent pas. Utilise ce skill dès que l'utilisateur constate un comportement inexpliqué sur une stack Docker sous Windows — une configuration ou une dépendance qui a "disparu" après un redémarrage, une fonctionnalité qui "ne marche plus" sans raison, un cache introuvable alors qu'il est installé, une commande Docker qui semble échouer dans PowerShell alors qu'elle réussit, un .ps1 qui refuse de se lancer — ou dès qu'il écrit un script PowerShell pilotant Docker. Ne l'utilise pas pour du Docker générique (rédiger un Dockerfile, dimensionner des ressources) : il traite les frictions propres à Windows, pas Docker en général.
+description: Pièges du self-hosting Docker sous Windows — installations perdues à la recréation d'un conteneur, HOME non défini par gosu, caches lents sur bind mount Windows, scripts PowerShell qui échouent silencieusement, encodage des .ps1, services hôtes qui ne redémarrent pas. Utilise ce skill dès que l'utilisateur constate un comportement inexpliqué sur une stack Docker sous Windows — une configuration ou une dépendance qui a "disparu" après un redémarrage, une fonctionnalité qui "ne marche plus" sans raison, un cache introuvable alors qu'il est installé, une commande Docker qui semble échouer dans PowerShell alors qu'elle réussit, un .ps1 qui refuse de se lancer, un service qui répond une page vide depuis le navigateur (NS_ERROR_NET_EMPTY_RESPONSE, 200 sans corps) alors qu'il fonctionne dans le conteneur — ou dès qu'il écrit un script PowerShell pilotant Docker. Ne l'utilise pas pour du Docker générique (rédiger un Dockerfile, dimensionner des ressources) : il traite les frictions propres à Windows, pas Docker en général.
 ---
 
 # Self-hosting Docker sous Windows
@@ -119,6 +119,45 @@ les binaires Windows (`curl.exe`, `nvidia-smi`) ne comprennent alors plus
 Règle pratique : chemins POSIX pour ce qui s'exécute **dans** le conteneur,
 chemins Windows (`C:/Users/...`) pour ce que traite un binaire Windows, dans la
 même commande si nécessaire.
+
+## Réponses vides depuis l'hôte : soupçonne le VPN
+
+Un symptôme déroutant : le navigateur affiche `NS_ERROR_NET_EMPTY_RESPONSE` (ou
+un équivalent), et une requête depuis l'hôte renvoie un `200 OK` **sans corps**.
+La connexion s'établit, les en-têtes arrivent, la charge utile disparaît.
+
+Le test qui tranche compare les deux côtés de la frontière, sur la même URL :
+
+```bash
+docker exec <conteneur> curl -s -o /dev/null -w "%{size_download}\n" http://localhost:<port>/<page>
+curl -s -o /dev/null -w "%{size_download}\n" http://127.0.0.1:<port>/<page>
+```
+
+Des octets à l'intérieur, zéro depuis l'hôte : l'application va bien, c'est le
+chemin réseau qui casse. Le suspect habituel est un **client VPN**. Les tunnels
+de type WireGuard réduisent la MTU, et les paquets de données — plus gros que
+les en-têtes — sont écartés, d'où un corps vide plutôt qu'une erreur franche.
+
+```powershell
+Get-NetAdapter | Where-Object Status -eq 'Up'   # une interface tunnel active ?
+```
+
+Le remède durable n'est pas de couper le VPN mais de faire sortir le trafic
+concerné du tunnel : la plupart des clients proposent une exclusion par
+application (*split tunneling*). Y placer Docker Desktop suffit généralement.
+
+### Ton outil de mesure peut être dans la panne
+
+Piège corollaire, coûteux : après une exclusion par application, seuls les
+programmes listés sont épargnés. Un `curl` lancé depuis un terminal qui n'y
+figure pas continue de recevoir des réponses vides — et fait conclure à tort que
+le correctif a échoué, alors que le navigateur de l'utilisateur fonctionne.
+
+Quand un correctif dépend de l'application cliente, valide-le avec un client
+**représentatif de l'usage réel** — un vrai navigateur — plutôt qu'avec l'outil
+en ligne de commande le plus pratique. Et symétriquement, méfie-toi du cache
+navigateur dans l'autre sens : une page qui s'affiche encore ne prouve pas que
+le service répond.
 
 ## Ce que Docker ne redémarre pas
 
